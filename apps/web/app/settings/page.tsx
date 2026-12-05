@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, type ReactNode, Suspense, useEffect, useState } from 'react';
-import { AtSign, CheckCircle2, Globe, Puzzle, Loader2, Lock, Mail, Monitor, Moon, Palette, PanelLeft, PlayCircle, RefreshCw, Send, ServerCog, Settings2, Sun, UserRound, Users, XCircle } from 'lucide-react';
+import { AtSign, CheckCircle2, Globe, Loader2, Lock, Mail, Monitor, MonitorSmartphone, Moon, Palette, PanelLeft, PlayCircle, Puzzle, RefreshCw, Send, ServerCog, Settings2, Sun, UserRound, Users, XCircle } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 
+import { RemoteAccessSettings } from '@/components/remote-access-settings';
 import { AccountSettings, UserManagement } from '@/components/account-settings';
 import { AppearanceSettings } from '@/components/appearance-settings';
 import { useAccount } from '@/components/auth-gate';
@@ -28,7 +29,7 @@ import { openOnboarding } from '@/lib/onboarding';
 import type { AppSettings, DomainCheck, Language, SmtpSecurity, TelegramSettings as TelegramSettingsType, ThemePreference } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-const tabs = ['general', 'account', 'users', 'appearance', 'sidebar', 'domain', 'mcp', 'browser', 'telegram', 'email', 'security'] as const;
+const tabs = ['general', 'account', 'users', 'devices', 'appearance', 'sidebar', 'domain', 'mcp', 'browser', 'telegram', 'email', 'security'] as const;
 
 export default function SettingsPage() {
   return <Suspense fallback={<PageSkeleton />}><SettingsView /></Suspense>;
@@ -41,7 +42,7 @@ function SettingsView() {
   const router = useRouter();
   const requested = useSearchParams().get('tab');
   // Account tabs exist only with accounts; the user list only for admins.
-  const visible = (value: (typeof tabs)[number]) => (value === 'account' ? mode === 'multi' : value === 'users' ? Boolean(user?.is_admin) : true);
+  const visible = (value: (typeof tabs)[number]) => (value === 'account' ? mode === 'multi' : value === 'users' ? Boolean(user?.is_admin) : value === 'devices' ? mode !== 'multi' || Boolean(user?.is_admin) : true);
   const tab = tabs.find((value) => value === requested && visible(value)) ?? 'general';
 
   if (loading || !settings) return <PageSkeleton />;
@@ -54,6 +55,7 @@ function SettingsView() {
           <TabsTrigger value="general"><Settings2 />{t('settings.general')}</TabsTrigger>
           {visible('account') && <TabsTrigger value="account"><UserRound />{t('account.title')}</TabsTrigger>}
           {visible('users') && <TabsTrigger value="users"><Users />{t('account.usersTitle')}</TabsTrigger>}
+          {visible('devices') && <TabsTrigger value="devices"><MonitorSmartphone />{t('remoteAccess.tab')}</TabsTrigger>}
           <TabsTrigger value="appearance"><Palette />{t('appearance.title')}</TabsTrigger>
           <TabsTrigger value="sidebar"><PanelLeft />{t('sidebar.title')}</TabsTrigger>
           <TabsTrigger value="domain"><Globe />{t('settings.domain')}</TabsTrigger>
@@ -66,6 +68,7 @@ function SettingsView() {
         <TabsContent value="general"><GeneralSettings /></TabsContent>
         {visible('account') && <TabsContent value="account"><AccountSettings /></TabsContent>}
         {visible('users') && <TabsContent value="users"><UserManagement /></TabsContent>}
+        {visible('devices') && <TabsContent value="devices"><RemoteAccessSettings /></TabsContent>}
         <TabsContent value="appearance"><AppearanceSettings /></TabsContent>
         <TabsContent value="sidebar"><SidebarSettings /></TabsContent>
         <TabsContent value="domain"><DomainSettings settings={settings} /></TabsContent>

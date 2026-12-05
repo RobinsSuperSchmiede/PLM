@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.v1.crud_router import build_crud_router
-from app.api.v1.endpoints import account, auth, browser, files, health, insights, lists, organization, overview, settings, telegram, warehouse
+from app.api.v1.endpoints import account, auth, browser, files, health, insights, lists, organization, overview, remote_access, settings, telegram, warehouse
 from app.api.v1.endpoints.sync import SyncResource, build_sync_router
 from app.models import Event, Folder, Idea, KnowledgeArticle, Meeting, Note, Project, Record, Reminder, StoredFile, Task, Website, WorkspaceList
 from app.schemas.event import EventCreate, EventRead, EventUpdate
@@ -31,6 +31,7 @@ api_router.include_router(account.router)
 api_router.include_router(warehouse.router)
 api_router.include_router(browser.router)
 api_router.include_router(browser.websites_router)
+api_router.include_router(remote_access.router)
 
 crud_resources = [
     ("/projects", Project, ProjectCreate, ProjectUpdate, ProjectRead, (Project.created_at.desc(),), "Project"),
