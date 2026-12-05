@@ -64,9 +64,10 @@ function runNext(args) {
 }
 
 async function build() {
-  const source = sourceHash();
   const code = await runNext(['build']);
-  if (code === 0) fs.writeFileSync(marker, source);
+  // Hashed after the build: `next build` itself edits tsconfig.json (it adds the build folder's types), so a
+  // hash taken before would never match the shipped source and every start would build again.
+  if (code === 0) fs.writeFileSync(marker, sourceHash());
   return code;
 }
 
