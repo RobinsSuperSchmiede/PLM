@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Anamnesies</title>
+<style>
+  /* Start screen of the Android app, shown while Anamnesies starts in Termux. MainActivity calls
+     boot(status, seconds, phase) about once a second; status is `openshell status --json` or null. */
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --fg: #0b0b0c; --muted: rgba(11, 11, 12, .52); --line: rgba(11, 11, 12, .08);
+    --card: rgba(11, 11, 12, .035); --accent: #7c5cff; --ok: #1f9d55; --bad: #e5484d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000000; --fg: #f5f5f7; --muted: rgba(245, 245, 247, .5); --line: rgba(245, 245, 247, .09);
+            --card: rgba(245, 245, 247, .045); --accent: #9d87ff; --ok: #3ecf7a; --bad: #ff6369; }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--fg); }
+  body {
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased; display: flex; flex-direction: column;
+    padding: 0 24px max(24px, env(safe-area-inset-bottom));
+  }
+  .top { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 18px; min-height: 0; }
+  .logo { width: 56px; height: 56px; border-radius: 15px; box-shadow: 0 8px 28px rgba(0, 0, 0, .18); animation: breathe 2.8s ease-in-out infinite; }
+  h1 { font-size: 30px; line-height: 1.1; font-weight: 650; letter-spacing: -.02em; }
+  .sub { color: var(--muted); font-size: 15px; max-width: 30ch; }
+  ol { list-style: none; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 2px; margin-top: 10px; }
+  li { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 12px; padding: 13px 14px; border-radius: 16px; transition: background .4s; }
+  li.active { background: var(--card); }
+  .name { font-weight: 560; font-size: 15px; }
+  .state { color: var(--muted); font-size: 13px; text-align: right; white-space: nowrap; }
+  .err { grid-column: 2 / 4; color: var(--bad); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+  .dot { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--muted); opacity: .6; position: relative; }
+  li.active .dot, li.done .dot, li.failed .dot { opacity: 1; }
+  li.active .dot { border-color: var(--line); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+  li.done .dot { border: 0; background: var(--ok); }
+  li.done .dot::after { content: ""; position: absolute; left: 7.5px; top: 4.5px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  li.failed .dot { border: 0; background: var(--bad); }
+  li.failed .dot::after { content: "!"; position: absolute; inset: 0; color: #fff; font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+  .foot { color: var(--muted); font-size: 12.5px; display: flex; justify-content: space-between; gap: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .foot b { white-space: nowrap; font-weight: 500; color: var(--fg); font-variant-numeric: tabular-nums; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes breathe { 50% { transform: scale(.94); opacity: .85; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+  <div class="top">
+    <img class="logo" src="icon.svg" alt="">
+    <div>
+      <h1 id="title">Anamnesies startet</h1>
+      <p class="sub" id="sub">Alles läuft lokal auf diesem Handy.</p>
+    </div>
+    <ol id="steps"></ol>
+  </div>
+  <p class="foot"><span id="hint">Beim ersten Start wird die Datenbank eingerichtet – das kann ein paar Minuten dauern.</span><b id="time"></b></p>
+<script>
+  const STEPS = [
+    { id: 'termux', name: 'Termux' },
+    { id: 'db', name: 'Datenbank' },
+    { id: 'backend', name: 'Server' },
+    { id: 'frontend', name: 'Oberfläche' },
+  ];
+  const LABEL = {
+    stopped: 'aus', pending: 'wartet', setup: 'wird eingerichtet', building: 'wird gebaut',
+    starting: 'startet', running: 'bereit', unhealthy: 'antwortet nicht', failed: 'Fehler', crashed: 'abgestürzt',
+  };
+  const list = document.getElementById('steps');
+  const rows = Object.fromEntries(STEPS.map((step) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="dot"></span><span class="name"></span><span class="state"></span>';
+    li.querySelector('.name').textContent = step.name;
+    list.appendChild(li);
+    return [step.id, li];
+  }));
+
+  function set(id, kind, text, error) {
+    const li = rows[id];
+    li.className = kind;
+    li.querySelector('.state').textContent = text;
+    let err = li.querySelector('.err');
+    if (error) {
+      if (!err) { err = document.createElement('span'); err.className = 'err'; li.appendChild(err); }
+      err.textContent = error;
+    } else if (err) err.remove();
+  }
+
+  /** phase: "connecting" (checking), "termux" (Termux opened), "running" (status available), "ready". */
+  window.boot = function (status, seconds, phase) {
+    document.getElementById('time').textContent = seconds > 0 ? `${seconds} s` : '';
+    const services = (status && status.services) || [];
+    const byName = Object.fromEntries(services.map((s) => [s.name, s]));
+    if (phase === 'connecting') {
+      set('termux', 'active', 'prüft');
+    } else if (!services.length) {
+      set('termux', 'active', phase === 'termux' ? 'öffnet' : 'startet');
+    } else {
+      set('termux', 'done', 'läuft');
+    }
+    let failed = false;
+    for (const id of ['db', 'backend', 'frontend']) {
+      const s = byName[id];
+      if (!s) { set(id, '', 'wartet'); continue; }
+      const state = String(s.state || '').toLowerCase();
+      const bad = ['failed', 'crashed', 'unhealthy'].includes(state);
+      failed ||= bad;
+      const kind = state === 'running' ? 'done' : bad ? 'failed' : state === 'pending' || state === 'stopped' ? '' : 'active';
+      set(id, kind, LABEL[state] || state, bad ? s.last_error : '');
+    }
+    if (phase === 'ready') {
+      for (const id of ['db', 'backend', 'frontend']) set(id, 'done', 'bereit');
+      document.getElementById('title').textContent = 'Anamnesies ist bereit';
+    }
+    document.getElementById('sub').textContent = failed
+      ? 'Ein Dienst konnte nicht starten. Details stehen in Termux (~/anamnesies/.openshell-phone.log).'
+      : 'Alles läuft lokal auf diesem Handy.';
+  };
+  window.boot(null, 0, 'connecting');
+</script>
+</body>
+</html>

@@ -133,9 +133,13 @@ def download() -> Path:
 
 
 def binaries() -> Path:
-    for folder in system_bin_dirs():
+    folders = system_bin_dirs()
+    for folder in folders:
         if major_of(folder) == MAJOR:
             return folder
+    if "com.termux" in sys.prefix and folders:
+        # Termux on Android: no download runs there; use the `pkg install postgresql` version (its own cluster).
+        return folders[0]
     return download()
 
 

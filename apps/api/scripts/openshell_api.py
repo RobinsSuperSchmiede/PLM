@@ -35,6 +35,9 @@ VENV = API_DIR / ".venv"
 PYTHON = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 # Hash of the pyproject.toml the packages were installed from; `openshell.json` checks for this file.
 MARKER = VENV / ".openshell-packages"
+# Termux on Android: no psycopg-binary wheels there; psycopg uses the libpq of `pkg install postgresql`,
+# and packages Termux ships prebuilt (pillow, cryptography, ...) come from the system site-packages.
+TERMUX = "com.termux" in sys.prefix
 
 
 def say(text: str) -> None:
@@ -46,16 +49,25 @@ def ensure_packages() -> None:
         sys.exit(f"Python 3.11 or newer is needed; {sys.executable} is {sys.version.split()[0]}.")
     if not PYTHON.is_file():
         say(f"creating the virtual environment {VENV}")
-        venv.create(VENV, with_pip=True)
+        venv.create(VENV, with_pip=True, system_site_packages=TERMUX)
     wanted = hashlib.sha256((API_DIR / "pyproject.toml").read_bytes()).hexdigest()
     if MARKER.is_file() and MARKER.read_text().strip() == wanted:
         return
     say("installing the API's packages")
-    subprocess.run(
-        [str(PYTHON), "-m", "pip", "install", "--disable-pip-version-check", "-e", "."],
-        cwd=API_DIR,
-        check=True,
-    )
+    pip = [str(PYTHON), "-m", "pip", "install", "--disable-pip-version-check"]
+    if TERMUX:
+        import tomllib
+
+        # Rust extensions (pydantic-core, ...) are built on the phone; maturin needs the API level.
+        env = dict(os.environ)
+        env.setdefault("ANDROID_API_LEVEL", subprocess.run(
+            ["getprop", "ro.build.version.sdk"], capture_output=True, text=True).stdout.strip() or "24")
+        deps = tomllib.loads((API_DIR / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
+        deps = [d.replace("psycopg[binary]", "psycopg") for d in deps]
+        subprocess.run(pip + deps, cwd=API_DIR, env=env, check=True)
+        subprocess.run(pip + ["--no-deps", "-e", "."], cwd=API_DIR, env=env, check=True)
+    else:
+        subprocess.run(pip + ["-e", "."], cwd=API_DIR, check=True)
     MARKER.write_text(wanted)
 
 
