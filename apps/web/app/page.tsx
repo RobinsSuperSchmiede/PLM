@@ -230,10 +230,11 @@ function ProjectRow({ projects, title, hint }: { projects: Project[]; title: str
   return (
     <section aria-label={title}>
       <div className="mb-2.5 flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold"><Pin className="h-3.5 w-3.5 text-muted-foreground" />{title}
-          {hint && <span className="text-xs font-normal text-muted-foreground">· {hint}</span>}</h2>
+        <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold"><Pin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />{title}
+          {/* the hint fits beside the title from tablet width on; on phones the empty card says enough */}
+          {hint && <span className="hidden truncate text-xs font-normal text-muted-foreground sm:inline">· {hint}</span>}</h2>
         {(hidden > 0 || projects.length === 0) && (
-          <Link href="/projects" className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+          <Link href="/projects" className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
             {t('overview.moreProjects')}{hidden > 0 && <span className="font-mono tabular-nums">+{hidden}</span>}<ChevronRight className="h-3.5 w-3.5" />
           </Link>
         )}

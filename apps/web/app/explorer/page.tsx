@@ -277,21 +277,34 @@ function Workspace() {
   const openTabs = [...new Set(tabs)].map((id) => data.notes.find((note) => note.id === id)).filter((note): note is Note => Boolean(note));
   const toggleTree = () => { if (window.innerWidth < 1024) setMobileTree((value) => !value); else setTreeOpen(!treeOpen); };
   const ratio = clamp(splitRatio, SPLIT_MIN, 1 - SPLIT_MIN);
+  const tree = (
+    <Tree scope={scope} view={active ? null : view} openIds={[activeId, splitId]} onSelectView={(next) => go({ view: next, id: null })}
+      onSelectFolder={(folder) => go({ folder, id: null })} onCreateNote={(folderId, title) => void createNote(folderId, title)}
+      onOpenNote={open} onOpenBeside={openBeside} onOpenDocument={setArticle} onOpenFile={setPreviewFile} />
+  );
 
   return (
     <div className="flex flex-col lg:h-[calc(100vh-3.5rem)] lg:flex-row">
-      {(treeOpen || mobileTree) && !focus && (
-        <aside className={cn('relative min-h-0 shrink-0 lg:h-full lg:w-[var(--tree-w)]', mobileTree ? 'duration-200 animate-in fade-in slide-in-from-top-1' : 'hidden lg:block', !treeOpen && 'lg:hidden')}
-          style={{ '--tree-w': `${clamp(treeWidth, TREE_MIN, TREE_MAX)}px` } as React.CSSProperties}
-          onClick={(event) => { if ((event.target as HTMLElement).closest('[data-tree-item]')) setMobileTree(false); }}>
-          <Tree scope={scope} view={active ? null : view} openIds={[activeId, splitId]} onSelectView={(next) => go({ view: next, id: null })}
-            onSelectFolder={(folder) => go({ folder, id: null })} onCreateNote={(folderId, title) => void createNote(folderId, title)}
-            onOpenNote={open} onOpenBeside={openBeside} onOpenDocument={setArticle} onOpenFile={setPreviewFile} />
+      {treeOpen && !focus && (
+        <aside className="relative hidden min-h-0 shrink-0 lg:block lg:h-full lg:w-[var(--tree-w)]"
+          style={{ '--tree-w': `${clamp(treeWidth, TREE_MIN, TREE_MAX)}px` } as React.CSSProperties}>
+          {tree}
           <ResizeHandle className="-right-1 hidden lg:block"
             onResizeStart={() => { resizeFrom.current = { value: clamp(treeWidth, TREE_MIN, TREE_MAX), width: 1 }; }}
             onResize={(delta) => setTreeWidth(clamp(resizeFrom.current.value + delta, TREE_MIN, TREE_MAX))}
             onReset={() => setTreeWidth(TREE_WIDTH)} />
         </aside>
+      )}
+      {/* Phones and tablets: the tree is a sheet over the content (above the dock); choosing an entry closes it. */}
+      {mobileTree && !focus && (
+        <div className="fixed inset-0 z-[45] lg:hidden">
+          <button type="button" className="absolute inset-0 bg-black/25 backdrop-blur-[6px] duration-300 animate-in fade-in" aria-label={t('explorer.toggle')} onClick={() => setMobileTree(false)} />
+          <aside className="ds-menu absolute inset-x-2 bottom-[calc(72px+env(safe-area-inset-bottom))] overflow-hidden rounded-[28px] pt-2 duration-500 ease-ds animate-in fade-in slide-in-from-bottom-6"
+            onClick={(event) => { if ((event.target as HTMLElement).closest('[data-tree-item]')) setMobileTree(false); }}>
+            <div className="mx-auto h-1 w-9 rounded-full bg-foreground/15" aria-hidden="true" />
+            {tree}
+          </aside>
+        </div>
       )}
 
       <section className={cn('flex min-h-[70vh] min-w-0 flex-1 flex-col lg:h-full lg:min-h-0', focus && 'fixed inset-0 z-50 bg-background duration-300 animate-in fade-in zoom-in-[0.99]')}>

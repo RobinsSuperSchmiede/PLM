@@ -18,7 +18,7 @@ import { clamp, ResizeHandle } from '@/components/resize-handle';
 import { useWorkspace } from '@/components/workspace-provider';
 import type { TranslationKey } from '@/lib/i18n';
 import { onboardingEvent } from '@/lib/onboarding';
-import { type NavGroupId, type NavItem as PageItem, type ResolvedNavItem, navItems, resolveNav, useSidebarPrefs } from '@/lib/navigation';
+import { type NavGroupId, type NavItem as PageItem, type ResolvedNavGroup, type ResolvedNavItem, navItems, resolveNav, useSidebarPrefs } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 
 type NavItem = { key: TranslationKey; href: string; icon: LucideIcon };
@@ -246,16 +246,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <button className="absolute inset-0 bg-black/20 backdrop-blur-[3px] duration-500 animate-in fade-in" aria-label={t('shell.closeNav')} onClick={() => setMobileOpen(false)} />
-          <aside className="pb-safe ds-menu no-scrollbar absolute inset-y-3 left-3 w-[min(17rem,85vw)] overflow-y-auto rounded-2xl p-2 duration-700 ease-ds animate-in slide-in-from-left">
-            {navList(true)}
-          </aside>
-        </div>
+        <MobileMenu groups={groups} activePath={activePath} openTasks={openTasks} onClose={() => setMobileOpen(false)} onNavigate={setPendingHref} />
       )}
 
       <div className={cn('pt-14 transition-[padding] duration-700 ease-ds', pinned ? 'lg:pl-[var(--sidebar-w)]' : 'lg:pl-[56px]')}>
-        <main className={cn('w-full pb-24 lg:pb-0', fullBleed.some((href) => isActive(pathname, href)) ? 'min-h-0' : 'mx-auto max-w-[1800px] px-4 py-5 sm:px-6 lg:px-10 lg:py-8 2xl:px-14')}>
+        <main className={cn('w-full pb-28 lg:pb-0', fullBleed.some((href) => isActive(pathname, href)) ? 'min-h-0' : 'mx-auto max-w-[1800px] px-4 py-5 sm:px-6 lg:px-10 lg:py-8 2xl:px-14')}>
           {error && (
             <div role="alert" className="ds-menu mb-6 flex flex-col gap-3 rounded-[16px] px-3.5 py-[11px] text-[13px] animate-in fade-in slide-in-from-top-2 sm:flex-row sm:items-center">
               <p className="flex-1"><span className="font-semibold text-destructive">{t('common.errorLoading')}</span> <span className="text-muted-foreground">{error}</span></p>
@@ -266,18 +261,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      {/* Phone dock: free-standing glass buttons at the bottom edge. */}
-      <nav aria-label={t('shell.openNav')} className="pb-safe pointer-events-none fixed inset-x-0 bottom-3 z-40 flex justify-center lg:hidden">
-        <div className="pointer-events-auto flex items-center gap-2">
+      {/* Phone dock: one glass bar at the bottom edge, icons with short labels. */}
+      <nav aria-label={t('shell.openNav')} className="pb-safe pointer-events-none fixed inset-x-0 bottom-2 z-40 flex justify-center px-3 lg:hidden">
+        <div className="ds-float ds-glass pointer-events-auto flex w-full max-w-[26rem] items-stretch justify-between gap-0.5 rounded-[26px] p-1 shadow-md">
           {mobileNav.map((item) => {
-            const active = item.href !== '#menu' && isActive(pathname, item.href);
-            const className = cn('ds-float flex h-11 w-11 items-center justify-center rounded-full shadow-sm transition-[background-color,box-shadow,transform] duration-500 ease-ds active:scale-95',
-              active ? 'bg-primary text-primary-foreground' : 'ds-glass text-foreground');
-            const icon = <item.icon className="h-[18px] w-[18px]" strokeWidth={1.6} />;
-            return item.href === '#menu' ? (
-              <button key={item.href} type="button" onClick={() => setMobileOpen(true)} className={className} aria-label={t('shell.openNav')}>{icon}</button>
+            const isMenu = item.href === '#menu';
+            const active = isMenu ? mobileOpen : !mobileOpen && isActive(activePath, item.href);
+            const className = cn('flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-[22px] text-[10.5px] font-medium leading-none transition-[background-color,color,transform] duration-500 ease-ds active:scale-95 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring',
+              active ? 'bg-foreground/[.08] text-foreground' : 'text-muted-foreground');
+            const content = (
+              <>
+                <item.icon className={cn('h-[19px] w-[19px] shrink-0', active && 'text-brand')} strokeWidth={active ? 1.9 : 1.6} />
+                <span className="max-w-full truncate px-1">{t(item.key)}</span>
+              </>
+            );
+            return isMenu ? (
+              <button key={item.href} type="button" onClick={() => setMobileOpen((open) => !open)} className={className} aria-expanded={mobileOpen} aria-label={t('shell.openNav')}>{content}</button>
             ) : (
-              <Link key={item.href} href={item.href} className={className} aria-label={t(item.key)} aria-current={active ? 'page' : undefined}>{icon}</Link>
+              <Link key={item.href} href={item.href} className={className} aria-current={active ? 'page' : undefined} onClick={() => setPendingHref(item.href)}>{content}</Link>
             );
           })}
         </div>
@@ -285,6 +286,93 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {onboarding && <Walkthrough onClose={() => setOnboarding(false)} />}
       {paletteUsed && <GlobalSearch open={paletteOpen} onOpenChange={setPaletteOpen} pages={navItems.map((item) => ({ href: item.href, label: t(item.key), icon: item.icon }))} />}
+    </div>
+  );
+}
+
+/**
+ * Phones: every page as a grid of tiles in a sheet that slides up from the dock (the desktop rail as a
+ * list would be a narrow column with a gap in the middle). Tap outside, the menu button or drag the
+ * sheet down to close it.
+ */
+function MobileMenu({ groups, activePath, openTasks, onClose, onNavigate }: {
+  groups: ResolvedNavGroup[]; activePath: string; openTasks: number;
+  onClose: () => void; onNavigate: (href: string) => void;
+}) {
+  const { t } = useI18n();
+  const { mode, user } = useAccount();
+  const [drag, setDrag] = useState(0);
+  const dragStart = useRef<number | null>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  // Dragging down while the sheet is scrolled to its top closes it.
+  const onTouchStart = (event: React.TouchEvent) => {
+    dragStart.current = (sheet.current?.scrollTop ?? 0) <= 0 ? event.touches[0].clientY : null;
+  };
+  const onTouchMove = (event: React.TouchEvent) => {
+    if (dragStart.current !== null) setDrag(Math.max(0, event.touches[0].clientY - dragStart.current));
+  };
+  const onTouchEnd = () => {
+    if (drag > 90) onClose();
+    dragStart.current = null;
+    setDrag(0);
+  };
+
+  const name = user ? user.display_name || user.username : null;
+  return (
+    <div className="fixed inset-0 z-[45] lg:hidden">
+      <button type="button" className="absolute inset-0 bg-black/25 backdrop-blur-[6px] duration-500 animate-in fade-in" aria-label={t('shell.closeNav')} onClick={onClose} />
+      <div ref={sheet} role="dialog" aria-modal="true" aria-label={t('shell.openNav')}
+        onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}
+        className="ds-menu no-scrollbar absolute inset-x-2 bottom-[calc(72px+env(safe-area-inset-bottom))] max-h-[calc(100dvh-72px-env(safe-area-inset-bottom)-1.5rem)] overflow-y-auto overscroll-contain rounded-[28px] px-3 pb-3 pt-2 duration-500 ease-ds animate-in fade-in slide-in-from-bottom-6"
+        style={drag ? { transform: `translateY(${drag}px)`, transition: 'none' } : undefined}>
+        <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-foreground/15" aria-hidden="true" />
+        {mode === 'multi' && user && name && (
+          <Link href="/settings?tab=account" onClick={() => onNavigate('/settings')}
+            className="mb-3 flex items-center gap-3 rounded-[20px] px-2 py-2 transition-colors duration-300 hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-foreground text-[12px] font-semibold uppercase text-background">{name.slice(0, 2)}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] font-medium">{name}</span>
+              <span className="block truncate text-[12px] text-muted-foreground">@{user.username}</span>
+            </span>
+            <ChevronRight className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
+          </Link>
+        )}
+        <div className="flex flex-col gap-4">
+          {groups.map((group) => (
+            <section key={group.id} className="flex flex-col gap-1.5">
+              {group.key && <p className="ds-label px-2">{t(group.key)}</p>}
+              <div className="grid grid-cols-4 gap-1">
+                {group.items.flatMap((item) => [item, ...item.children]).map((item) => {
+                  const active = isActive(activePath, item.href);
+                  const badge = item.id === 'tasks' && openTasks > 0 ? openTasks : undefined;
+                  return (
+                    <Link key={item.id} href={item.href} aria-current={active ? 'page' : undefined} onClick={() => onNavigate(item.href)}
+                      className="group flex min-w-0 flex-col items-center gap-1.5 rounded-[18px] px-1 pb-2 pt-2.5 text-center transition-transform duration-300 ease-ds active:scale-95 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
+                      <span className={cn('relative flex h-12 w-12 items-center justify-center rounded-[16px] transition-colors duration-300',
+                        active ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-foreground/[.06] text-foreground group-hover:bg-foreground/10')}>
+                        <item.icon className="h-5 w-5" strokeWidth={1.6} />
+                        {badge !== undefined && (
+                          <span className="absolute -right-1 -top-1 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-semibold tabular-nums text-background">
+                            {badge > 99 ? '99+' : badge}
+                          </span>
+                        )}
+                      </span>
+                      <span className={cn('line-clamp-2 w-full break-words text-[11.5px] leading-tight', active ? 'font-medium text-foreground' : 'text-muted-foreground')}>{t(item.key)}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
